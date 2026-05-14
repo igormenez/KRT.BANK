@@ -1,0 +1,62 @@
+version: '3.9'
+
+services:
+
+  # =========================
+  # POSTGRES
+  # =========================
+  postgres:
+    image: postgres:16
+    container_name: krt_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: krt
+      POSTGRES_PASSWORD: krt123
+      POSTGRES_DB: krt_bank
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+
+  # =========================
+  # RABBITMQ
+  # =========================
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: krt_rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+
+  # =========================
+  # API .NET
+  # =========================
+  api:
+    build:
+      context: ./KRT.BANK
+      dockerfile: Dockerfile
+    container_name: krt_api
+    restart: always
+    depends_on:
+      - postgres
+      - rabbitmq
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=krt_bank;Username=krt;Password=krt123
+
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Port: 5672
+      RabbitMq__User: guest
+      RabbitMq__Password: guest
+
+volumes:
+  postgres_data:
