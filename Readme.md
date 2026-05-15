@@ -59,7 +59,7 @@ AccountDeletedEvent - Disparado quando uma conta é deletada
 1.Clone o repositório
 
 ```
-git clone https://github.com/seu-repositorio/KRT.BANK.git
+git clone https://github.com/igormenez/KRT.BANK.git
 cd KRT.BANK
 ```
 
