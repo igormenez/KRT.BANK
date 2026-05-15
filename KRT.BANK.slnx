@@ -3,5 +3,6 @@
     <File Path=".gitignore" />
     <File Path="docker-compose.yml" />
   </Folder>
+  <Project Path="KRT.BANK.Tests/KRT.BANK.Tests.csproj" Id="529a1be2-a6a3-4282-a899-25f815019cb3" />
   <Project Path="KRT.BANK/KRT.BANK.csproj" />
 </Solution>

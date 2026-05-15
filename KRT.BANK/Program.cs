@@ -1,7 +1,9 @@
+using KRT.BANK.Application.Interfaces.Cache;
 using KRT.BANK.Application.Interfaces.Messaging;
 using KRT.BANK.Application.Interfaces.Repositories;
 using KRT.BANK.Application.Interfaces.Services;
 using KRT.BANK.Application.Services;
+using KRT.BANK.Infrastructure.Cache;
 using KRT.BANK.Infrastructure.Data;
 using KRT.BANK.Infrastructure.Messaging;
 using KRT.BANK.Infrastructure.Repositories;
@@ -26,6 +28,12 @@ builder.Services.AddSingleton<IRabbitMqPublisher, RabbitMqPublisher>();
 builder.Services.AddHostedService<RabbitMqInitializer>();
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
 builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration = builder.Configuration.GetConnectionString("Redis");
+    options.InstanceName = "KRTBank_";
+});
+builder.Services.AddScoped<ICacheService, RedisCacheService>();
 
 
 var app = builder.Build();

@@ -22,33 +22,46 @@ namespace KRT.BANK.Infrastructure.Repositories
         public async Task<Account?> GetByIdAsync(Guid id)
         {
             return await _context.Accounts
+                .AsNoTracking()  
                 .FirstOrDefaultAsync(x => x.Id == id);
         }
 
         public async Task<Account?> GetByCpfAsync(string cpf)
         {
             return await _context.Accounts
+                .AsNoTracking() 
                 .FirstOrDefaultAsync(x => x.CPF == cpf);
         }
 
         public async Task CreateAsync(Account account)
         {
             await _context.Accounts.AddAsync(account);
-
             await _context.SaveChangesAsync();
         }
 
         public async Task UpdateAsync(Account account)
         {
-            _context.Accounts.Update(account);
+            var existingAccount = await _context.Accounts.FindAsync(account.Id);
+            if (existingAccount == null)
+            {
+                throw new InvalidOperationException($"Account with ID {account.Id} not found");
+            }
+
+            existingAccount.Name = account.Name;
+            existingAccount.Status = account.Status;
 
             await _context.SaveChangesAsync();
         }
 
         public async Task DeleteAsync(Account account)
         {
-            _context.Accounts.Remove(account);
+            var existingAccount = await _context.Accounts.FindAsync(account.Id);
+            if (existingAccount == null)
+            {
+                throw new InvalidOperationException($"Account with ID {account.Id} not found");
+            }
 
+            _context.Accounts.Remove(existingAccount);
             await _context.SaveChangesAsync();
         }
     }

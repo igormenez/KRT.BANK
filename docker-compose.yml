@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
 
   # =========================
@@ -33,7 +31,20 @@ services:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
 
-
+  redis:
+    image: redis:7-alpine
+    container_name: krt-bank-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data  # ← Este volume precisa estar definido abaixo
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
   # =========================
   # API .NET
   # =========================
@@ -60,3 +71,4 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
