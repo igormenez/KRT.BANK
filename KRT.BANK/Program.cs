@@ -3,10 +3,9 @@ using KRT.BANK.Application.Interfaces.Repositories;
 using KRT.BANK.Application.Interfaces.Services;
 using KRT.BANK.Application.Services;
 using KRT.BANK.Infrastructure.Data;
-using KRT.BANK.Infrastructure.Repositories;
 using KRT.BANK.Infrastructure.Messaging;
+using KRT.BANK.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
-using KRT.BANK.Infrastructure.Messaging.Interface;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,10 +21,12 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.Configure<RabbitMqSettings>(
     builder.Configuration.GetSection("RabbitMq"));
+builder.Services.AddSingleton<IRabbitMqConnectionManager, RabbitMqConnectionManager>();
+builder.Services.AddSingleton<IRabbitMqPublisher, RabbitMqPublisher>();
+builder.Services.AddHostedService<RabbitMqInitializer>();
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
 builder.Services.AddScoped<IAccountService, AccountService>();
-builder.Services.AddScoped<IRabbitMqPublisher, RabbitMqPublisher>();
-builder.Services.AddScoped<IEventDispatcher, RabbitMqEventDispatcher>();
+
 
 var app = builder.Build();
 
@@ -34,6 +35,12 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+}
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.Migrate();
 }
 
 app.UseHttpsRedirection();

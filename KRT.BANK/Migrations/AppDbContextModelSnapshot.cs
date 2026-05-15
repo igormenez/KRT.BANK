@@ -32,7 +32,7 @@ namespace KRT.BANK.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<string>("HolderName")
+                    b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
 

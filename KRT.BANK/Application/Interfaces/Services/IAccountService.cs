@@ -5,16 +5,16 @@ namespace KRT.BANK.Application.Interfaces.Services
 {
     public interface IAccountService
     {
-        Task<List<Account>> GetAllAsync();
+        Task<List<AccountReturnDto>> GetAllAsync();
 
-        Task<Account?> GetByIdAsync(Guid id);
+        Task<AccountReturnDto?> GetByIdAsync(Guid id);
 
-        Task<Account?> GetByCpfAsync(string cpf);
+        Task<AccountReturnDto?> GetByCpfAsync(string cpf);
 
-        Task<Account> CreateAsync(CreateAccountDto dto);
+        Task<AccountReturnDto> CreateAsync(CreateAccountDto dto);
 
-        Task<bool> UpdateAsync(Guid id, UpdateAccountDto dto);
+        Task<AccountReturnDto> UpdateAsync(Guid id, UpdateAccountDto dto);
 
-        Task<bool> DeleteAsync(Guid id);
+        Task DeleteAsync(Guid id);
     }
 }

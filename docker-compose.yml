@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: krt123
       POSTGRES_DB: krt_bank
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -24,7 +24,7 @@ services:
   # =========================
   rabbitmq:
     image: rabbitmq:3-management
-    container_name: krt_rabbitmq
+    container_name: rabbitmq
     restart: always
     ports:
       - "5672:5672"
@@ -39,8 +39,8 @@ services:
   # =========================
   api:
     build:
-      context: ./KRT.BANK
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: KRT.BANK/Dockerfile
     container_name: krt_api
     restart: always
     depends_on:

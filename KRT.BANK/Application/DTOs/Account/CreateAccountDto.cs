@@ -2,7 +2,7 @@
 {
     public class CreateAccountDto
     {
-        public string HolderName { get; set; }
+        public string Name { get; set; }
 
         public string CPF { get; set; }
     }

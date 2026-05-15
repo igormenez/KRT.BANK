@@ -1,4 +1,4 @@
-﻿using KRT.BANK.Infrastructure.Messaging.Interface;
+﻿using KRT.BANK.Application.Interfaces.Messaging;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using System.Text;
@@ -8,40 +8,54 @@ namespace KRT.BANK.Infrastructure.Messaging
 {
     public class RabbitMqPublisher : IRabbitMqPublisher
     {
+        private readonly IRabbitMqConnectionManager _connectionManager;
         private readonly RabbitMqSettings _settings;
+        private readonly ILogger<RabbitMqPublisher> _logger;
 
-        public RabbitMqPublisher(IOptions<RabbitMqSettings> options)
+        public RabbitMqPublisher(
+            IRabbitMqConnectionManager connectionManager,
+            IOptions<RabbitMqSettings> options,
+            ILogger<RabbitMqPublisher> logger)
         {
+            _connectionManager = connectionManager;
             _settings = options.Value;
+            _logger = logger;
         }
 
-        public async Task PublishAsync<T>(T message, string routingKey)
+        public async Task PublishAsync<T>(T message, string routingKey) where T : class
         {
-            var factory = new ConnectionFactory
+            try
             {
-                HostName = _settings.Host,
-                Port = _settings.Port,
-                UserName = _settings.User,
-                Password = _settings.Password
-            };
+                var channel = await _connectionManager.GetPublishChannelAsync();
 
-            await using var connection = await factory.CreateConnectionAsync();
-            await using var channel = await connection.CreateChannelAsync();
+                var json = JsonSerializer.Serialize(message, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                });
 
-            await channel.ExchangeDeclareAsync(
-                exchange: _settings.ExchangeName,
-                type: ExchangeType.Direct,
-                durable: true);
+                var body = Encoding.UTF8.GetBytes(json);
 
-            var json = JsonSerializer.Serialize(message);
-            var body = Encoding.UTF8.GetBytes(json);
+                var properties = new BasicProperties
+                {
+                    ContentType = "application/json",
+                    DeliveryMode = DeliveryModes.Persistent
+                };
 
-            await channel.BasicPublishAsync(
-                exchange: _settings.ExchangeName,
-                routingKey: routingKey,
-                body: body);
+                await channel.BasicPublishAsync(
+                    exchange: _settings.ExchangeName,
+                    routingKey: routingKey,
+                    mandatory: true,
+                    basicProperties: properties,
+                    body: body);
 
-            Console.WriteLine($"[RabbitMQ] Sent {routingKey}: {json}");
+                _logger.LogInformation("Message published: RoutingKey={RoutingKey}, EventType={EventType}",
+                    routingKey, typeof(T).Name);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error publishing message: {MessageType}", typeof(T).Name);
+                throw;
+            }
         }
     }
 }

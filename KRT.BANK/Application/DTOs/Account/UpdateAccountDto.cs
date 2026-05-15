@@ -4,7 +4,7 @@ namespace KRT.BANK.Application.DTOs.Account
 {
     public class UpdateAccountDto
     {
-        public string HolderName { get; set; }
+        public string Name { get; set; }
 
         public AccountStatus Status { get; set; }
     }

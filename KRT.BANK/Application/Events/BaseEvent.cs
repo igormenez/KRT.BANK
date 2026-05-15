@@ -4,6 +4,6 @@
     {
         public Guid EventId { get; set; } = Guid.NewGuid();
         public DateTime OccurredAt { get; set; } = DateTime.UtcNow;
-        public string Version { get; set; } = "1.0";
+        public string EventType => GetType().Name;
     }
 }

@@ -1,11 +1,13 @@
-﻿namespace KRT.BANK.Application.Events
+﻿using KRT.BANK.Domain.Enums;
+
+namespace KRT.BANK.Application.Events
 {
     public class AccountUpdatedEvent : BaseEvent
     {
         public Guid Id { get; set; }
 
-        public string HolderName { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
 
-        public bool Status { get; set; }
+        public AccountStatus Status { get; set; }
     }
 }
