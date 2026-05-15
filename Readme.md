@@ -4,14 +4,6 @@
 
 API para gerenciamento de contas bancárias desenvolvida para o time de Onboarding do banco KRT. O sistema permite operações CRUD completas e utiliza mensageria para notificar outras áreas do banco sobre eventos importantes, além de cache para otimização de custos com consultas ao banco de dados.
 
-## 🎯 Requisitos Atendidos
-
-- ✅ CRUD completo de contas (Create, Read, Update, Delete)
-- ✅ Mensageria com RabbitMQ para notificar áreas como prevenção à fraude e cartões
-- ✅ Sistema de cache com Redis para reduzir custos de consultas ao banco
-- ✅ Arquitetura Limpa (Clean Architecture) com separação de camadas
-- ✅ Testes unitários e de integração
-- ✅ Containerização com Docker Compose
 
 ### 🧱 Camadas e Responsabilidades
 
@@ -101,3 +93,11 @@ docker-compose up -d
   }
 }
 ```
+
+### 🚀 Executando os testes localmente
+
+*  Executar todos os testes
+```
+dotnet test
+```
+ 
