@@ -1,266 +1,177 @@
-﻿namespace KRT.BANK.Application.Services
+﻿using KRT.BANK.Application.Common;
+using KRT.BANK.Application.Common.Exceptions;
+using KRT.BANK.Application.Common.Messaging;
+using KRT.BANK.Application.DTOs.Account;
+using KRT.BANK.Application.Events;
+using KRT.BANK.Application.Interfaces.Cache;
+using KRT.BANK.Application.Interfaces.Messaging;
+using KRT.BANK.Application.Interfaces.Repositories;
+using KRT.BANK.Application.Interfaces.Services;
+using KRT.BANK.Application.Mappings;
+using KRT.BANK.Domain.Entities;
+
+namespace KRT.BANK.Application.Services;
+
+public sealed class AccountService : IAccountService
 {
-    using KRT.BANK.Application.Common.Exceptions;
-    using KRT.BANK.Application.DTOs.Account;
-    using KRT.BANK.Application.Events;
-    using KRT.BANK.Application.Interfaces.Cache;
-    using KRT.BANK.Application.Interfaces.Messaging;
-    using KRT.BANK.Application.Interfaces.Repositories;
-    using KRT.BANK.Application.Interfaces.Services;
-    using KRT.BANK.Domain.Common;
-    using KRT.BANK.Domain.Entities;
-    using KRT.BANK.Domain.Enums;
-    using KRT.BANK.Infrastructure.Messaging;
+    private static readonly TimeSpan AccountCacheDuration = TimeSpan.FromHours(1);
+    private static readonly TimeSpan AccountListCacheDuration = TimeSpan.FromMinutes(15);
 
-    public class AccountService : IAccountService
+    private readonly IAccountRepository _repository;
+    private readonly IRabbitMqPublisher _publisher;
+    private readonly ILogger<AccountService> _logger;
+    private readonly ICacheService _cache;
+
+    public AccountService(
+        IAccountRepository repository,
+        IRabbitMqPublisher publisher,
+        ILogger<AccountService> logger,
+        ICacheService cache)
     {
-        private readonly IAccountRepository _repository;
-
-        private readonly IRabbitMqPublisher _publisher;
-
-        private readonly ILogger<AccountService> _logger;
-
-        private readonly ICacheService _cache;
-
-        public AccountService(
-            IAccountRepository repository,
-            IRabbitMqPublisher publisher,
-            ILogger<AccountService> logger,
-            ICacheService cache)
-        {
-            _repository = repository;
-            _publisher = publisher;
-            _logger = logger;
-            _cache = cache;
-        }
-
-        public async Task<AccountReturnDto> GetByIdAsync(Guid id)
-        {
-            try
-            {
-                var cacheKey = $"account:{id}";
-
-                var cachedAccount = await _cache.GetAsync<AccountReturnDto>(cacheKey);
-                if (cachedAccount != null)
-                {
-                    _logger.LogInformation("Account {AccountId} retrieved from CACHE", id);
-                    return cachedAccount;
-                }
-
-                _logger.LogInformation("Account {AccountId} not in cache, querying database", id);
-
-                var account = await _repository.GetByIdAsync(id);
-                if (account == null)
-                    throw new NotFoundException($"Account with ID {id} not found");
-
-                await _cache.SetAsync(cacheKey, account, TimeSpan.FromHours(1));
-
-                return new AccountReturnDto(account.Id, account.Name, account.CPF, account.Status);
-            }
-            catch (AppException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error getting account {AccountId}", id);
-                throw new AppException("An error occurred while retrieving the account", 500);
-            }
-
-        }
-
-        public async Task<AccountReturnDto> CreateAsync(CreateAccountDto dto)
-        {
-            try
-            {
-                var existing = await _repository.GetByCpfAsync(dto.CPF);
-                if (existing != null)
-                    throw new ConflictException($"CPF {dto.CPF} already exists");
-
-                if (string.IsNullOrWhiteSpace(dto.Name))
-                    throw new AppException("Holder name is required");
-
-                var account = new Account
-                {
-                    Id = Guid.NewGuid(),
-                    Name = dto.Name,
-                    CPF = dto.CPF,
-                    Status = AccountStatus.Active
-                };
-
-                await _repository.CreateAsync(account);
-
-                await _cache.RemoveAsync("accounts:all");
-
-                try
-                {
-                    await _publisher.PublishAsync(new AccountCreatedEvent
-                    {
-                        Id = account.Id,
-                        Name = account.Name,
-                        CPF = account.CPF
-                    }, "account.created");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to publish event for account {AccountId}", account.Id);
-                }
-
-                await _cache.SetAsync($"account:{account.Id}", account, TimeSpan.FromHours(1));
-
-                return new AccountReturnDto(account.Id, account.Name, account.CPF, account.Status);
-            }
-            catch (AppException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error creating account with CPF {CPF}", dto.CPF);
-                throw new AppException("An error occurred while creating the account", 500);
-            }
-        }
-
-        public async Task<AccountReturnDto> UpdateAsync(Guid id, UpdateAccountDto dto)
-        {
-            try
-            {
-                var account = await _repository.GetByIdAsync(id);
-                if (account == null)
-                    throw new NotFoundException($"Account with ID {id} not found");
-
-                account.Name = dto.Name;
-                account.Status = dto.Status;
-
-                await _repository.UpdateAsync(account);
-
-                await _cache.RemoveAsync($"account:{id}");
-                await _cache.RemoveAsync("accounts:all");
-
-                await _publisher.PublishAsync(new AccountUpdatedEvent
-                {
-                    Id = account.Id,
-                    Name = account.Name,
-                    Status = account.Status
-                }, "account.updated");
-
-                return new AccountReturnDto(account.Id, account.Name, account.CPF, account.Status);
-            }
-            catch (AppException)  
-            {
-                throw;  
-            }
-            catch (Exception ex) 
-            {
-                _logger.LogError(ex, "Error updating account {AccountId}", id);
-                throw new AppException("An error occurred while updating the account", 500);
-            }
-        }
-
-        public async Task DeleteAsync(Guid id)
-        {
-            try
-            {
-                var account = await _repository.GetByIdAsync(id);
-                if (account == null)
-                    throw new NotFoundException($"Account with ID {id} not found");
-
-                await _repository.DeleteAsync(account);
-
-                await _cache.RemoveAsync($"account:{id}");
-                await _cache.RemoveAsync("accounts:all");
-
-                await _publisher.PublishAsync(new AccountDeletedEvent
-                {
-                    Id = id
-                }, "account.deleted");
-            }
-            catch (NotFoundException)  
-            {
-                throw;  
-            }
-            catch (AppException)
-            {
-                throw;
-            }
-            catch (Exception ex)  
-            {
-                _logger.LogError(ex, "Error deleting account {AccountId}", id);
-                throw new AppException("An error occurred while deleting the account", 500);
-            }
-        }
-
-        public async Task<AccountReturnDto?> GetByCpfAsync(string cpf)
-        {
-            try
-            {
-                var cacheKey = $"account:{cpf}";
-
-                var cachedAccount = await _cache.GetAsync<AccountReturnDto>(cacheKey);
-                if (cachedAccount != null)
-                {
-                    _logger.LogInformation("Account {cpf} retrieved from CACHE", cpf);
-                    return cachedAccount;
-                }
-
-                _logger.LogInformation("Account {cpf} not in cache, querying database", cpf);
-
-                var account = await _repository.GetByCpfAsync(cpf);
-                if (account == null)
-                    throw new NotFoundException($"Account with CPF {cpf} not found");
-
-                await _cache.SetAsync(cacheKey, account, TimeSpan.FromHours(1));
-
-                return new AccountReturnDto(account.Id, account.Name, account.CPF, account.Status);
-            }
-            catch (NotFoundException)  
-            {
-                throw;  
-            }
-            catch (AppException)  
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error getting account {CPF}", cpf);
-                throw new AppException("An error occurred while retrieving the account", 500);
-            }
-        }
-
-        public async Task<List<AccountReturnDto>> GetAllAsync()
-        {
-            try
-            {
-                const string cacheKey = "accounts:all";
-
-                var cachedAccounts = await _cache.GetAsync<List<AccountReturnDto>>(cacheKey);
-                if (cachedAccounts != null)
-                {
-                    _logger.LogInformation("All accounts retrieved from CACHE");
-                    return cachedAccounts;
-                }
-
-                _logger.LogInformation("All accounts not in cache, querying database");
-
-                var accounts = await _repository.GetAllAsync();
-
-                var accountDtos = accounts.Select(a => new AccountReturnDto(a.Id, a.Name, a.CPF, a.Status)).ToList();
-
-                await _cache.SetAsync(cacheKey, accountDtos, TimeSpan.FromMinutes(15));
-
-                return accountDtos;
-            }
-            catch (AppException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error getting all accounts");
-                throw new AppException("An error occurred while retrieving accounts", 500);
-            }
-        }
-
+        _repository = repository;
+        _publisher = publisher;
+        _logger = logger;
+        _cache = cache;
     }
+
+    public async Task<AccountReturnDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var cacheKey = CacheKeys.AccountById(id);
+        var cachedAccount = await _cache.GetAsync<AccountReturnDto>(cacheKey, cancellationToken);
+        if (cachedAccount is not null)
+        {
+            _logger.LogDebug("Account {AccountId} retrieved from cache", id);
+            return cachedAccount;
+        }
+
+        var account = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException($"Account with ID {id} not found");
+
+        var dto = account.ToReturnDto();
+        await _cache.SetAsync(cacheKey, dto, AccountCacheDuration, cancellationToken);
+        return dto;
+    }
+
+    public async Task<AccountReturnDto> CreateAsync(CreateAccountDto dto, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Name))
+        {
+            throw new AppException("Holder name is required");
+        }
+
+        var existing = await _repository.GetByCpfAsync(dto.Cpf, cancellationToken);
+        if (existing is not null)
+        {
+            throw new ConflictException($"CPF {dto.Cpf} already exists");
+        }
+
+        var account = Account.Create(dto.Name, dto.Cpf);
+        await _repository.CreateAsync(account, cancellationToken);
+        await InvalidateListCacheAsync(cancellationToken);
+
+        await PublishSafelyAsync(
+            new AccountCreatedEvent
+            {
+                Id = account.Id,
+                Name = account.Name,
+                Cpf = account.Cpf
+            },
+            RoutingKeys.AccountCreated,
+            cancellationToken);
+
+        var result = account.ToReturnDto();
+        await _cache.SetAsync(CacheKeys.AccountById(account.Id), result, AccountCacheDuration, cancellationToken);
+        return result;
+    }
+
+    public async Task<AccountReturnDto> UpdateAsync(Guid id, UpdateAccountDto dto, CancellationToken cancellationToken = default)
+    {
+        var account = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException($"Account with ID {id} not found");
+
+        account.Update(dto.Name, dto.Status);
+        await _repository.UpdateAsync(account, cancellationToken);
+        await InvalidateAccountCacheAsync(id, cancellationToken);
+
+        await PublishSafelyAsync(
+            new AccountUpdatedEvent
+            {
+                Id = account.Id,
+                Name = account.Name,
+                Status = account.Status
+            },
+            RoutingKeys.AccountUpdated,
+            cancellationToken);
+
+        return account.ToReturnDto();
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var account = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException($"Account with ID {id} not found");
+
+        await _repository.DeleteAsync(account, cancellationToken);
+        await InvalidateAccountCacheAsync(id, cancellationToken);
+
+        await PublishSafelyAsync(
+            new AccountDeletedEvent { Id = id },
+            RoutingKeys.AccountDeleted,
+            cancellationToken);
+    }
+
+    public async Task<AccountReturnDto> GetByCpfAsync(string cpf, CancellationToken cancellationToken = default)
+    {
+        var cacheKey = CacheKeys.AccountByCpf(cpf);
+        var cachedAccount = await _cache.GetAsync<AccountReturnDto>(cacheKey, cancellationToken);
+        if (cachedAccount is not null)
+        {
+            _logger.LogDebug("Account with CPF {Cpf} retrieved from cache", cpf);
+            return cachedAccount;
+        }
+
+        var account = await _repository.GetByCpfAsync(cpf, cancellationToken)
+            ?? throw new NotFoundException($"Account with CPF {cpf} not found");
+
+        var dto = account.ToReturnDto();
+        await _cache.SetAsync(cacheKey, dto, AccountCacheDuration, cancellationToken);
+        return dto;
+    }
+
+    public async Task<IReadOnlyList<AccountReturnDto>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        var cachedAccounts = await _cache.GetAsync<List<AccountReturnDto>>(CacheKeys.AllAccounts, cancellationToken);
+        if (cachedAccounts is not null)
+        {
+            _logger.LogDebug("All accounts retrieved from cache");
+            return cachedAccounts;
+        }
+
+        var accounts = await _repository.GetAllAsync(cancellationToken);
+        var accountDtos = accounts.Select(account => account.ToReturnDto()).ToList();
+        await _cache.SetAsync(CacheKeys.AllAccounts, accountDtos, AccountListCacheDuration, cancellationToken);
+        return accountDtos;
+    }
+
+    private async Task PublishSafelyAsync<T>(T message, string routingKey, CancellationToken cancellationToken)
+        where T : class
+    {
+        try
+        {
+            await _publisher.PublishAsync(message, routingKey, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to publish {EventType} with routing key {RoutingKey}", typeof(T).Name, routingKey);
+        }
+    }
+
+    private async Task InvalidateAccountCacheAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await _cache.RemoveAsync(CacheKeys.AccountById(id), cancellationToken);
+        await InvalidateListCacheAsync(cancellationToken);
+    }
+
+    private Task InvalidateListCacheAsync(CancellationToken cancellationToken) =>
+        _cache.RemoveAsync(CacheKeys.AllAccounts, cancellationToken);
 }

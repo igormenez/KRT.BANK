@@ -1,8 +1,7 @@
-﻿namespace KRT.BANK.Domain.Enums
+﻿namespace KRT.BANK.Domain.Enums;
+
+public enum AccountStatus
 {
-    public enum AccountStatus
-    {
-        Active,
-        Inactive
-    }
+    Active,
+    Inactive
 }

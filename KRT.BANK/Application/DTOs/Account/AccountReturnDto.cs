@@ -1,23 +1,11 @@
 ﻿using KRT.BANK.Domain.Enums;
 
-namespace KRT.BANK.Application.DTOs.Account
+namespace KRT.BANK.Application.DTOs.Account;
+
+public sealed record AccountReturnDto(Guid Id, string Name, string Cpf, string Status)
 {
-    public class AccountReturnDto
+    public AccountReturnDto(Guid id, string name, string cpf, AccountStatus status)
+        : this(id, name, cpf, status.ToString())
     {
-        public AccountReturnDto(Guid Id, string Name, string CPF, AccountStatus Status)
-        {
-            this.Id = Id;
-            this.CPF = CPF;
-            this.Name = Name;
-            this.Status = Status.ToString();
-        }
-
-        public Guid Id { get; set; }
-
-        public string Name { get; set; }
-
-        public string CPF { get; set; }
-        public string Status { get; set; }
-
     }
 }

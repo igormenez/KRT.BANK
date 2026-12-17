@@ -1,8 +1,4 @@
 services:
-
-  # =========================
-  # POSTGRES
-  # =========================
   postgres:
     image: postgres:16
     container_name: krt_postgres
@@ -15,11 +11,12 @@ services:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U krt -d krt_bank"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-
-  # =========================
-  # RABBITMQ
-  # =========================
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq
@@ -30,6 +27,11 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -38,16 +40,13 @@ services:
       - "6379:6379"
     command: redis-server --appendonly yes
     volumes:
-      - redis_data:/data  # ← Este volume precisa estar definido abaixo
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
-    
-  # =========================
-  # API .NET
-  # =========================
+
   api:
     build:
       context: .
@@ -55,19 +54,25 @@ services:
     container_name: krt_api
     restart: always
     depends_on:
-      - postgres
-      - rabbitmq
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "8080:8080"
     environment:
       ASPNETCORE_URLS: http://+:8080
-
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=krt_bank;Username=krt;Password=krt123
-
+      ConnectionStrings__Redis: redis:6379
       RabbitMq__Host: rabbitmq
       RabbitMq__Port: 5672
       RabbitMq__User: guest
       RabbitMq__Password: guest
+      RabbitMq__ExchangeName: bank.exchange
+      RabbitMq__QueueName: bank.accounts
+      RabbitMq__RoutingKey: account.events
 
 volumes:
   postgres_data:

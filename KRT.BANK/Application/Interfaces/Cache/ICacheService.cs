@@ -1,10 +1,10 @@
-﻿namespace KRT.BANK.Application.Interfaces.Cache
+﻿namespace KRT.BANK.Application.Interfaces.Cache;
+
+public interface ICacheService
 {
-    public interface ICacheService
-    {
-        Task<T?> GetAsync<T>(string key);
-        Task SetAsync<T>(string key, T value, TimeSpan? expiration = null);
-        Task RemoveAsync(string key);
-        Task<bool> ExistsAsync(string key);
-    }
+    Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken = default);
+
+    Task SetAsync<T>(string key, T value, TimeSpan? expiration = null, CancellationToken cancellationToken = default);
+
+    Task RemoveAsync(string key, CancellationToken cancellationToken = default);
 }

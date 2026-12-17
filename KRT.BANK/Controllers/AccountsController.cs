@@ -1,156 +1,73 @@
-﻿using KRT.BANK.Application.Common.Exceptions;
-using KRT.BANK.Application.DTOs.Account;
+﻿using KRT.BANK.Application.DTOs.Account;
 using KRT.BANK.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 
-namespace KRT.BANK.Controllers
+namespace KRT.BANK.Controllers;
+
+[ApiController]
+[Route("api/accounts")]
+[Produces("application/json")]
+public sealed class AccountsController : ControllerBase
 {
-    [ApiController]
-    [Route("accounts")]
-    public class AccountsController : ControllerBase
+    private readonly IAccountService _service;
+
+    public AccountsController(IAccountService accountService)
     {
-        private readonly IAccountService _service;
-        private readonly ILogger<AccountsController> _logger;
+        _service = accountService;
+    }
 
-        public AccountsController(
-            IAccountService accountService,
-            ILogger<AccountsController> logger)
-        {
-            _service = accountService;
-            _logger = logger;
-        }
+    [HttpPost]
+    [ProducesResponseType(typeof(AccountReturnDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Create([FromBody] CreateAccountDto dto, CancellationToken cancellationToken)
+    {
+        var result = await _service.CreateAsync(dto, cancellationToken);
+        return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
+    }
 
-        [HttpPost]
-        public async Task<IActionResult> Create([FromBody] CreateAccountDto dto)
-        {
-            try
-            {
-                var result = await _service.CreateAsync(dto);
-                return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
-            }
-            catch (NotFoundException ex)
-            {
-                return NotFound(new { message = ex.Message });
-            }
-            catch (AppException ex)
-            {
-                return StatusCode(ex.StatusCode, new { message = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Unhandled error in Create");
-                return StatusCode(500, new { message = "An unexpected error occurred" });
-            }
-        }
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(AccountReturnDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
+    {
+        var account = await _service.GetByIdAsync(id, cancellationToken);
+        return Ok(account);
+    }
 
+    [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<AccountReturnDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    {
+        var accounts = await _service.GetAllAsync(cancellationToken);
+        return Ok(accounts);
+    }
 
-        [HttpGet("{id}")]
-        public async Task<IActionResult> GetById(Guid id)
-        {
-            try
-            {
-                var account = await _service.GetByIdAsync(id);
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(AccountReturnDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateAccountDto dto, CancellationToken cancellationToken)
+    {
+        var result = await _service.UpdateAsync(id, dto, cancellationToken);
+        return Ok(result);
+    }
 
-                if (account == null)
-                    return NotFound();
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _service.DeleteAsync(id, cancellationToken);
+        return NoContent();
+    }
 
-                return Ok(account);
-            }
-            catch (NotFoundException ex)
-            {
-                return NotFound(new { message = ex.Message });
-            }
-            catch (AppException ex)
-            {
-                return StatusCode(ex.StatusCode, new { message = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Unhandled error in GetById for account {AccountId}", id);
-                return StatusCode(500, new { message = "An unexpected error occurred" });
-            }
-        }
-
-        
-        [HttpGet]
-        public async Task<IActionResult> GetAll()
-        {
-            var accounts = await _service.GetAllAsync();
-
-            return Ok(accounts);
-        }
-
-        [HttpPut("{id}")]
-        public async Task<IActionResult> Update(Guid id, UpdateAccountDto dto)
-        {
-            try
-            {
-                var result = await _service.UpdateAsync(id, dto);
-                return Ok(result);
-            }
-            catch (NotFoundException ex)
-            {
-                return NotFound(new { message = ex.Message });
-            }
-            catch (AppException ex)
-            {
-                return StatusCode(ex.StatusCode, new { message = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Unhandled error in Update for account {AccountId}", id);
-                return StatusCode(500, new { message = "An unexpected error occurred" });
-            }
-        }
-
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(Guid id)
-        {
-            try
-            {
-                await _service.DeleteAsync(id);
-                return NoContent();
-            }
-            catch (NotFoundException ex)
-            {
-                return NotFound(new { message = ex.Message });
-            }
-            catch (AppException ex)
-            {
-                return StatusCode(ex.StatusCode, new { message = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Unhandled error in Delete for account {AccountId}", id);
-                return StatusCode(500, new { message = "An unexpected error occurred" });
-            }
-        }
-
-        [HttpGet("cpf/{cpf}")]
-        public async Task<IActionResult> GetByCpf(string cpf)
-        {
-            try
-            {
-                var account = await _service.GetByCpfAsync(cpf);
-
-                if (account == null)
-                    return NotFound();
-
-                return Ok(account);
-            }
-            catch (NotFoundException ex)
-            {
-                return NotFound(new { message = ex.Message });
-            }
-            catch (AppException ex)
-            {
-                return StatusCode(ex.StatusCode, new { message = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Unhandled error in GetByCpf for account {cpf}", cpf);
-                return StatusCode(500, new { message = "An unexpected error occurred" });
-            }
-        }
+    [HttpGet("cpf/{cpf}")]
+    [ProducesResponseType(typeof(AccountReturnDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetByCpf(string cpf, CancellationToken cancellationToken)
+    {
+        var account = await _service.GetByCpfAsync(cpf, cancellationToken);
+        return Ok(account);
     }
 }

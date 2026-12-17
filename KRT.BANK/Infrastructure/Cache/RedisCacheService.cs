@@ -1,54 +1,73 @@
-﻿using KRT.BANK.Application.Interfaces.Cache;
+﻿using System.Text.Json;
+using KRT.BANK.Application.Interfaces.Cache;
 using Microsoft.Extensions.Caching.Distributed;
-using System.Text.Json;
 
-namespace KRT.BANK.Infrastructure.Cache
+namespace KRT.BANK.Infrastructure.Cache;
+
+public sealed class RedisCacheService : ICacheService
 {
-    public class RedisCacheService : ICacheService
+    private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        private readonly IDistributedCache _cache;
-        private readonly ILogger<RedisCacheService> _logger;
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
+    };
 
-        public RedisCacheService(IDistributedCache cache, ILogger<RedisCacheService> logger)
-        {
-            _cache = cache;
-            _logger = logger;
-        }
+    private readonly IDistributedCache _cache;
+    private readonly ILogger<RedisCacheService> _logger;
 
-        public async Task<T?> GetAsync<T>(string key)
+    public RedisCacheService(IDistributedCache cache, ILogger<RedisCacheService> logger)
+    {
+        _cache = cache;
+        _logger = logger;
+    }
+
+    public async Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken = default)
+    {
+        try
         {
-            var data = await _cache.GetStringAsync(key);
+            var data = await _cache.GetStringAsync(key, cancellationToken);
             if (string.IsNullOrEmpty(data))
+            {
                 return default;
+            }
 
-            _logger.LogInformation("Cache HIT for key: {Key}", key);
-            return JsonSerializer.Deserialize<T>(data);
+            _logger.LogDebug("Cache hit for key {Key}", key);
+            return JsonSerializer.Deserialize<T>(data, SerializerOptions);
         }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to read cache key {Key}", key);
+            return default;
+        }
+    }
 
-        public async Task SetAsync<T>(string key, T value, TimeSpan? expiration = null)
+    public async Task SetAsync<T>(string key, T value, TimeSpan? expiration = null, CancellationToken cancellationToken = default)
+    {
+        try
         {
             var options = new DistributedCacheEntryOptions
             {
                 AbsoluteExpirationRelativeToNow = expiration ?? TimeSpan.FromHours(1)
             };
 
-            var data = JsonSerializer.Serialize(value);
-            await _cache.SetStringAsync(key, data, options);
-
-            _logger.LogInformation("Cache SET for key: {Key}, expires in: {Expiration}",
-                key, options.AbsoluteExpirationRelativeToNow);
+            var data = JsonSerializer.Serialize(value, SerializerOptions);
+            await _cache.SetStringAsync(key, data, options, cancellationToken);
         }
-
-        public async Task RemoveAsync(string key)
+        catch (Exception ex)
         {
-            await _cache.RemoveAsync(key);
-            _logger.LogInformation("Cache REMOVED for key: {Key}", key);
+            _logger.LogWarning(ex, "Failed to set cache key {Key}", key);
         }
+    }
 
-        public async Task<bool> ExistsAsync(string key)
+    public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)
+    {
+        try
         {
-            var data = await _cache.GetStringAsync(key);
-            return !string.IsNullOrEmpty(data);
+            await _cache.RemoveAsync(key, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to remove cache key {Key}", key);
         }
     }
 }

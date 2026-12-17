@@ -3,66 +3,59 @@ using KRT.BANK.Domain.Entities;
 using KRT.BANK.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace KRT.BANK.Infrastructure.Repositories
+namespace KRT.BANK.Infrastructure.Repositories;
+
+public sealed class AccountRepository : IAccountRepository
 {
-    public class AccountRepository : IAccountRepository
+    private readonly AppDbContext _context;
+
+    public AccountRepository(AppDbContext context)
     {
-        private readonly AppDbContext _context;
+        _context = context;
+    }
 
-        public AccountRepository(AppDbContext context)
-        {
-            _context = context;
-        }
+    public async Task<IReadOnlyList<Account>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        return await _context.Accounts
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
 
-        public async Task<List<Account>> GetAllAsync()
-        {
-            return await _context.Accounts.ToListAsync();
-        }
+    public Task<Account?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return _context.Accounts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(account => account.Id == id, cancellationToken);
+    }
 
-        public async Task<Account?> GetByIdAsync(Guid id)
-        {
-            return await _context.Accounts
-                .AsNoTracking()  
-                .FirstOrDefaultAsync(x => x.Id == id);
-        }
+    public Task<Account?> GetByCpfAsync(string cpf, CancellationToken cancellationToken = default)
+    {
+        return _context.Accounts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(account => account.Cpf == cpf, cancellationToken);
+    }
 
-        public async Task<Account?> GetByCpfAsync(string cpf)
-        {
-            return await _context.Accounts
-                .AsNoTracking() 
-                .FirstOrDefaultAsync(x => x.CPF == cpf);
-        }
+    public async Task CreateAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        _context.Accounts.Add(account);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 
-        public async Task CreateAsync(Account account)
-        {
-            await _context.Accounts.AddAsync(account);
-            await _context.SaveChangesAsync();
-        }
+    public async Task UpdateAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        var existingAccount = await _context.Accounts.FindAsync([account.Id], cancellationToken)
+            ?? throw new InvalidOperationException($"Account with ID {account.Id} not found");
 
-        public async Task UpdateAsync(Account account)
-        {
-            var existingAccount = await _context.Accounts.FindAsync(account.Id);
-            if (existingAccount == null)
-            {
-                throw new InvalidOperationException($"Account with ID {account.Id} not found");
-            }
+        existingAccount.Update(account.Name, account.Status);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 
-            existingAccount.Name = account.Name;
-            existingAccount.Status = account.Status;
+    public async Task DeleteAsync(Account account, CancellationToken cancellationToken = default)
+    {
+        var existingAccount = await _context.Accounts.FindAsync([account.Id], cancellationToken)
+            ?? throw new InvalidOperationException($"Account with ID {account.Id} not found");
 
-            await _context.SaveChangesAsync();
-        }
-
-        public async Task DeleteAsync(Account account)
-        {
-            var existingAccount = await _context.Accounts.FindAsync(account.Id);
-            if (existingAccount == null)
-            {
-                throw new InvalidOperationException($"Account with ID {account.Id} not found");
-            }
-
-            _context.Accounts.Remove(existingAccount);
-            await _context.SaveChangesAsync();
-        }
+        _context.Accounts.Remove(existingAccount);
+        await _context.SaveChangesAsync(cancellationToken);
     }
 }

@@ -1,11 +1,10 @@
 ﻿using KRT.BANK.Domain.Enums;
 
-namespace KRT.BANK.Application.DTOs.Account
-{
-    public class UpdateAccountDto
-    {
-        public string Name { get; set; }
+namespace KRT.BANK.Application.DTOs.Account;
 
-        public AccountStatus Status { get; set; }
-    }
+public sealed class UpdateAccountDto
+{
+    public required string Name { get; init; }
+
+    public required AccountStatus Status { get; init; }
 }

@@ -1,20 +1,18 @@
 ﻿using KRT.BANK.Application.DTOs.Account;
-using KRT.BANK.Domain.Entities;
 
-namespace KRT.BANK.Application.Interfaces.Services
+namespace KRT.BANK.Application.Interfaces.Services;
+
+public interface IAccountService
 {
-    public interface IAccountService
-    {
-        Task<List<AccountReturnDto>> GetAllAsync();
+    Task<IReadOnlyList<AccountReturnDto>> GetAllAsync(CancellationToken cancellationToken = default);
 
-        Task<AccountReturnDto?> GetByIdAsync(Guid id);
+    Task<AccountReturnDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
-        Task<AccountReturnDto?> GetByCpfAsync(string cpf);
+    Task<AccountReturnDto> GetByCpfAsync(string cpf, CancellationToken cancellationToken = default);
 
-        Task<AccountReturnDto> CreateAsync(CreateAccountDto dto);
+    Task<AccountReturnDto> CreateAsync(CreateAccountDto dto, CancellationToken cancellationToken = default);
 
-        Task<AccountReturnDto> UpdateAsync(Guid id, UpdateAccountDto dto);
+    Task<AccountReturnDto> UpdateAsync(Guid id, UpdateAccountDto dto, CancellationToken cancellationToken = default);
 
-        Task DeleteAsync(Guid id);
-    }
+    Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }

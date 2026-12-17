@@ -1,87 +1,79 @@
-﻿using KRT.BANK.Application.Interfaces.Messaging;
+﻿using KRT.BANK.Application.Common.Messaging;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
-namespace KRT.BANK.Infrastructure.Messaging
+namespace KRT.BANK.Infrastructure.Messaging;
+
+public sealed class RabbitMqInitializer : BackgroundService
 {
-    public class RabbitMqInitializer : IHostedService
+    private readonly IServiceProvider _serviceProvider;
+    private readonly ILogger<RabbitMqInitializer> _logger;
+    private readonly RabbitMqSettings _settings;
+
+    public RabbitMqInitializer(
+        IServiceProvider serviceProvider,
+        IOptions<RabbitMqSettings> options,
+        ILogger<RabbitMqInitializer> logger)
     {
-        private readonly IServiceProvider _serviceProvider;
-        private readonly ILogger<RabbitMqInitializer> _logger;
-        private readonly RabbitMqSettings _settings;
+        _serviceProvider = serviceProvider;
+        _settings = options.Value;
+        _logger = logger;
+    }
 
-        public RabbitMqInitializer(
-            IServiceProvider serviceProvider,
-            IOptions<RabbitMqSettings> options,
-            ILogger<RabbitMqInitializer> logger)
-        {
-            _serviceProvider = serviceProvider;
-            _settings = options.Value;
-            _logger = logger;
-        }
-
-        public async Task StartAsync(CancellationToken cancellationToken)
-        {
-            await InitializeAsync();
-        }
-
-        public async Task InitializeAsync()
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                using var scope = _serviceProvider.CreateScope();
-                var connectionManager = scope.ServiceProvider.GetRequiredService<IRabbitMqConnectionManager>();
-                var channel = await connectionManager.GetChannelAsync();
-
-                // Declarar Exchange
-                await channel.ExchangeDeclareAsync(
-                    exchange: _settings.ExchangeName,
-                    type: ExchangeType.Direct,
-                    durable: true);
-
-                _logger.LogInformation("✅ Exchange declared: {ExchangeName}", _settings.ExchangeName);
-
-                // Declarar Queue
-                await channel.QueueDeclareAsync(
-                    queue: _settings.QueueName,
-                    durable: true,
-                    exclusive: false,
-                    autoDelete: false,
-                    arguments: null);
-
-                _logger.LogInformation("✅ Queue declared: {QueueName}", _settings.QueueName);
-
-                // Criar bindings para TODAS as routing keys que você usa
-                var routingKeys = new[]
-                {
-                    "account.created",
-                    "account.updated",
-                    "account.deleted",
-                    _settings.RoutingKey // Routing key default do appsettings
-                };
-
-                foreach (var routingKey in routingKeys)
-                {
-                    await channel.QueueBindAsync(
-                        queue: _settings.QueueName,
-                        exchange: _settings.ExchangeName,
-                        routingKey: routingKey);
-
-                    _logger.LogInformation("✅ Binding created: {QueueName} -> {ExchangeName} with routing key '{RoutingKey}'",
-                        _settings.QueueName, _settings.ExchangeName, routingKey);
-                }
+                await InitializeAsync(stoppingToken);
+                return;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                _logger.LogError(ex, "❌ Error initializing RabbitMQ");
-                throw;
+                _logger.LogWarning(ex, "RabbitMQ is not ready yet. Retrying in 5 seconds");
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
         }
+    }
 
-        public Task StopAsync(CancellationToken cancellationToken)
+    private async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _serviceProvider.CreateScope();
+        var connectionManager = scope.ServiceProvider.GetRequiredService<IRabbitMqConnectionManager>();
+        var channel = await connectionManager.GetChannelAsync(cancellationToken);
+
+        await channel.ExchangeDeclareAsync(
+            exchange: _settings.ExchangeName,
+            type: ExchangeType.Direct,
+            durable: true,
+            cancellationToken: cancellationToken);
+
+        await channel.QueueDeclareAsync(
+            queue: _settings.QueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null,
+            cancellationToken: cancellationToken);
+
+        var routingKeys = RoutingKeys.All
+            .Append(_settings.RoutingKey)
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .Distinct(StringComparer.Ordinal);
+
+        foreach (var routingKey in routingKeys)
         {
-            _logger.LogInformation("RabbitMQ Initializer stopping");
-            return Task.CompletedTask;
+            await channel.QueueBindAsync(
+                queue: _settings.QueueName,
+                exchange: _settings.ExchangeName,
+                routingKey: routingKey,
+                cancellationToken: cancellationToken);
         }
+
+        _logger.LogInformation(
+            "RabbitMQ initialized. Exchange={ExchangeName}, Queue={QueueName}",
+            _settings.ExchangeName,
+            _settings.QueueName);
     }
 }

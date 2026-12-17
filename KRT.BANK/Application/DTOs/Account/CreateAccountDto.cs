@@ -1,9 +1,8 @@
-﻿namespace KRT.BANK.Application.DTOs.Account
-{
-    public class CreateAccountDto
-    {
-        public string Name { get; set; }
+﻿namespace KRT.BANK.Application.DTOs.Account;
 
-        public string CPF { get; set; }
-    }
+public sealed class CreateAccountDto
+{
+    public required string Name { get; init; }
+
+    public required string Cpf { get; init; }
 }

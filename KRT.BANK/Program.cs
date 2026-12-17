@@ -1,60 +1,49 @@
-using KRT.BANK.Application.Interfaces.Cache;
-using KRT.BANK.Application.Interfaces.Messaging;
-using KRT.BANK.Application.Interfaces.Repositories;
-using KRT.BANK.Application.Interfaces.Services;
-using KRT.BANK.Application.Services;
-using KRT.BANK.Infrastructure.Cache;
-using KRT.BANK.Infrastructure.Data;
-using KRT.BANK.Infrastructure.Messaging;
-using KRT.BANK.Infrastructure.Repositories;
-using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
+using KRT.BANK.Api.ExceptionHandling;
+using KRT.BANK.Application;
+using KRT.BANK.Infrastructure;
+using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
 
-builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+    });
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection")));
-builder.Services.Configure<RabbitMqSettings>(
-    builder.Configuration.GetSection("RabbitMq"));
-builder.Services.AddSingleton<IRabbitMqConnectionManager, RabbitMqConnectionManager>();
-builder.Services.AddSingleton<IRabbitMqPublisher, RabbitMqPublisher>();
-builder.Services.AddHostedService<RabbitMqInitializer>();
-builder.Services.AddScoped<IAccountRepository, AccountRepository>();
-builder.Services.AddScoped<IAccountService, AccountService>();
-builder.Services.AddStackExchangeRedisCache(options =>
+builder.Services.AddSwaggerGen(options =>
 {
-    options.Configuration = builder.Configuration.GetConnectionString("Redis");
-    options.InstanceName = "KRTBank_";
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "KRT.BANK API",
+        Version = "v1",
+        Description = "Account management API for KRT Bank onboarding"
+    });
 });
-builder.Services.AddScoped<ICacheService, RedisCacheService>();
-
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+app.UseExceptionHandler();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
-}
+await app.MigrateDatabaseAsync();
 
 app.UseHttpsRedirection();
-
 app.UseAuthorization();
-
 app.MapControllers();
+app.MapHealthChecks("/health");
 
 app.Run();

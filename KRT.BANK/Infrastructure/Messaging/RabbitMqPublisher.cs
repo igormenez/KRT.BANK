@@ -1,61 +1,54 @@
-﻿using KRT.BANK.Application.Interfaces.Messaging;
+﻿using System.Text;
+using System.Text.Json;
+using KRT.BANK.Application.Interfaces.Messaging;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
-using System.Text;
-using System.Text.Json;
 
-namespace KRT.BANK.Infrastructure.Messaging
+namespace KRT.BANK.Infrastructure.Messaging;
+
+public sealed class RabbitMqPublisher : IRabbitMqPublisher
 {
-    public class RabbitMqPublisher : IRabbitMqPublisher
+    private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        private readonly IRabbitMqConnectionManager _connectionManager;
-        private readonly RabbitMqSettings _settings;
-        private readonly ILogger<RabbitMqPublisher> _logger;
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
 
-        public RabbitMqPublisher(
-            IRabbitMqConnectionManager connectionManager,
-            IOptions<RabbitMqSettings> options,
-            ILogger<RabbitMqPublisher> logger)
+    private readonly IRabbitMqConnectionManager _connectionManager;
+    private readonly RabbitMqSettings _settings;
+    private readonly ILogger<RabbitMqPublisher> _logger;
+
+    public RabbitMqPublisher(
+        IRabbitMqConnectionManager connectionManager,
+        IOptions<RabbitMqSettings> options,
+        ILogger<RabbitMqPublisher> logger)
+    {
+        _connectionManager = connectionManager;
+        _settings = options.Value;
+        _logger = logger;
+    }
+
+    public async Task PublishAsync<T>(T message, string routingKey, CancellationToken cancellationToken = default)
+        where T : class
+    {
+        var channel = await _connectionManager.GetChannelAsync(cancellationToken);
+        var body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message, SerializerOptions));
+
+        var properties = new BasicProperties
         {
-            _connectionManager = connectionManager;
-            _settings = options.Value;
-            _logger = logger;
-        }
+            ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
+            MessageId = Guid.NewGuid().ToString(),
+            Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+        };
 
-        public async Task PublishAsync<T>(T message, string routingKey) where T : class
-        {
-            try
-            {
-                var channel = await _connectionManager.GetPublishChannelAsync();
+        await channel.BasicPublishAsync(
+            exchange: _settings.ExchangeName,
+            routingKey: routingKey,
+            mandatory: true,
+            basicProperties: properties,
+            body: body,
+            cancellationToken: cancellationToken);
 
-                var json = JsonSerializer.Serialize(message, new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-                });
-
-                var body = Encoding.UTF8.GetBytes(json);
-
-                var properties = new BasicProperties
-                {
-                    ContentType = "application/json",
-                    DeliveryMode = DeliveryModes.Persistent
-                };
-
-                await channel.BasicPublishAsync(
-                    exchange: _settings.ExchangeName,
-                    routingKey: routingKey,
-                    mandatory: true,
-                    basicProperties: properties,
-                    body: body);
-
-                _logger.LogInformation("Message published: RoutingKey={RoutingKey}, EventType={EventType}",
-                    routingKey, typeof(T).Name);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error publishing message: {MessageType}", typeof(T).Name);
-                throw;
-            }
-        }
+        _logger.LogInformation("Published {EventType} with routing key {RoutingKey}", typeof(T).Name, routingKey);
     }
 }

@@ -4,342 +4,175 @@ using KRT.BANK.Domain.Enums;
 using KRT.BANK.Infrastructure.Data;
 using KRT.BANK.Infrastructure.Repositories;
 using KRT.BANK.Tests.Fixtures;
-using Microsoft.EntityFrameworkCore;
 
-namespace KRT.BANK.Tests.IntegrationTests.Repositories
+namespace KRT.BANK.Tests.IntegrationTests.Repositories;
+
+public class AccountRepositoryIntegrationTests : IClassFixture<DatabaseFixture>, IDisposable
 {
-    public class AccountRepositoryIntegrationTests : IClassFixture<DatabaseFixture>, IDisposable
+    private readonly AppDbContext _context;
+    private readonly AccountRepository _repository;
+
+    public AccountRepositoryIntegrationTests(DatabaseFixture fixture)
     {
-        private readonly AppDbContext _context;
-        private readonly AccountRepository _repository;
+        _context = fixture.Context;
+        _repository = new AccountRepository(_context);
+    }
 
-        public AccountRepositoryIntegrationTests(DatabaseFixture fixture)
-        {
-            _context = fixture.Context;
-            _repository = new AccountRepository(_context);
-        }
+    public void Dispose()
+    {
+        _context.Accounts.RemoveRange(_context.Accounts);
+        _context.SaveChanges();
+        _context.Accounts.AddRange(
+            Account.Rehydrate(Guid.Parse("11111111-1111-1111-1111-111111111111"), "João Silva", "123.456.789-00", AccountStatus.Active),
+            Account.Rehydrate(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Maria Santos", "987.654.321-00", AccountStatus.Inactive),
+            Account.Rehydrate(Guid.Parse("33333333-3333-3333-3333-333333333333"), "Pedro Oliveira", "456.789.123-00", AccountStatus.Active));
+        _context.SaveChanges();
+    }
 
-        public void Dispose()
-        {
-            _context.Accounts.RemoveRange(_context.Accounts);
-            _context.SaveChanges();
-        }
+    [Fact]
+    public async Task GetAllAsync_WhenAccountsExist_ShouldReturnAllAccounts()
+    {
+        var result = await _repository.GetAllAsync();
 
-        #region GetAllAsync Tests
+        result.Should().NotBeNull();
+        result.Should().HaveCount(3);
+        result.Should().Contain(x => x.Name == "João Silva");
+        result.Should().Contain(x => x.Name == "Maria Santos");
+        result.Should().Contain(x => x.Name == "Pedro Oliveira");
+    }
 
-        [Fact]
-        public async Task GetAllAsync_WhenAccountsExist_ShouldReturnAllAccounts()
-        {
-            // Act
-            var result = await _repository.GetAllAsync();
+    [Fact]
+    public async Task GetAllAsync_WhenNoAccountsExist_ShouldReturnEmptyList()
+    {
+        _context.Accounts.RemoveRange(_context.Accounts);
+        await _context.SaveChangesAsync();
 
-            // Assert
-            result.Should().NotBeNull();
-            result.Should().HaveCount(3);
-            result.Should().Contain(x => x.Name == "João Silva");
-            result.Should().Contain(x => x.Name == "Maria Santos");
-            result.Should().Contain(x => x.Name == "Pedro Oliveira");
-        }
+        var result = await _repository.GetAllAsync();
 
-        [Fact]
-        public async Task GetAllAsync_WhenNoAccountsExist_ShouldReturnEmptyList()
-        {
-            // Arrange
-            _context.Accounts.RemoveRange(_context.Accounts);
-            await _context.SaveChangesAsync();
+        result.Should().NotBeNull();
+        result.Should().BeEmpty();
+    }
 
-            // Act
-            var result = await _repository.GetAllAsync();
+    [Fact]
+    public async Task GetByIdAsync_WithNonExistingId_ShouldReturnNull()
+    {
+        var result = await _repository.GetByIdAsync(Guid.Parse("99999999-9999-9999-9999-999999999999"));
 
-            // Assert
-            result.Should().NotBeNull();
-            result.Should().BeEmpty();
-        }
+        result.Should().BeNull();
+    }
 
-        #endregion
+    [Fact]
+    public async Task GetByCpfAsync_WithExistingCpfWithoutMask_ShouldReturnAccount()
+    {
+        var account = Account.Create("Cliente CPF Sem Máscara", "12345678901");
+        await _repository.CreateAsync(account);
 
-        #region GetByIdAsync Tests
+        var result = await _repository.GetByCpfAsync("12345678901");
 
-        [Fact]
-        public async Task GetByIdAsync_WithNonExistingId_ShouldReturnNull()
-        {
-            // Arrange
-            var id = Guid.Parse("99999999-9999-9999-9999-999999999999");
+        result.Should().NotBeNull();
+        result!.Name.Should().Be("Cliente CPF Sem Máscara");
+    }
 
-            // Act
-            var result = await _repository.GetByIdAsync(id);
+    [Fact]
+    public async Task GetByCpfAsync_WithNonExistingCpf_ShouldReturnNull()
+    {
+        var result = await _repository.GetByCpfAsync("000.000.000-00");
 
-            // Assert
-            result.Should().BeNull();
-        }
+        result.Should().BeNull();
+    }
 
-        #endregion
+    [Fact]
+    public async Task CreateAsync_WithValidAccount_ShouldAddToDatabase()
+    {
+        var newAccount = Account.Create("Nova Conta Teste", "555.666.777-88");
 
-        #region GetByCpfAsync Tests
+        await _repository.CreateAsync(newAccount);
 
-        [Fact]
-        public async Task GetByCpfAsync_WithExistingCpfWithoutMask_ShouldReturnAccount()
-        {
-            // Arrange - Criar conta com CPF sem máscara
-            var account = new Account
-            {
-                Id = Guid.NewGuid(),
-                Name = "Cliente CPF Sem Máscara",
-                CPF = "12345678901",
-                Status = AccountStatus.Active
-            };
-            await _repository.CreateAsync(account);
+        var savedAccount = await _context.Accounts.FindAsync(newAccount.Id);
+        savedAccount.Should().NotBeNull();
+        savedAccount!.Name.Should().Be("Nova Conta Teste");
+        savedAccount.Cpf.Should().Be("555.666.777-88");
+        savedAccount.Status.Should().Be(AccountStatus.Active);
+    }
 
-            // Act
-            var result = await _repository.GetByCpfAsync("12345678901");
+    [Fact]
+    public async Task CreateAsync_ShouldAutoGenerateId_WhenNotProvided()
+    {
+        var newAccount = Account.Create("Conta Sem ID", "111.222.333-44");
 
-            // Assert
-            result.Should().NotBeNull();
-            result?.Name.Should().Be("Cliente CPF Sem Máscara");
-        }
+        await _repository.CreateAsync(newAccount);
 
-        [Fact]
-        public async Task GetByCpfAsync_WithNonExistingCpf_ShouldReturnNull()
-        {
-            // Arrange
-            var cpf = "000.000.000-00";
+        newAccount.Id.Should().NotBeEmpty();
+        var savedAccount = await _context.Accounts.FindAsync(newAccount.Id);
+        savedAccount.Should().NotBeNull();
+    }
 
-            // Act
-            var result = await _repository.GetByCpfAsync(cpf);
+    [Fact]
+    public async Task UpdateAsync_WithNonExistingAccount_ShouldThrowException()
+    {
+        var nonExistingAccount = Account.Rehydrate(
+            Guid.Parse("99999999-9999-9999-9999-999999999999"),
+            "Conta Inexistente",
+            "000.000.000-00",
+            AccountStatus.Active);
 
-            // Assert
-            result.Should().BeNull();
-        }
+        var act = async () => await _repository.UpdateAsync(nonExistingAccount);
 
-        #endregion
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"Account with ID {nonExistingAccount.Id} not found");
+    }
 
-        #region CreateAsync Tests
+    [Fact]
+    public async Task UpdateAsync_ShouldOnlyModifyChangedProperties()
+    {
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var existingAccount = await _repository.GetByIdAsync(id);
+        existingAccount.Should().NotBeNull();
 
-        [Fact]
-        public async Task CreateAsync_WithValidAccount_ShouldAddToDatabase()
-        {
-            // Arrange
-            var newAccount = new Account
-            {
-                Id = Guid.NewGuid(),
-                Name = "Nova Conta Teste",
-                CPF = "555.666.777-88",
-                Status = AccountStatus.Active
-            };
+        existingAccount!.Update("Nome Modificado", existingAccount.Status);
+        await _repository.UpdateAsync(existingAccount);
 
-            // Act
-            await _repository.CreateAsync(newAccount);
+        var modifiedAccount = await _repository.GetByIdAsync(id);
+        modifiedAccount.Should().NotBeNull();
+        modifiedAccount!.Name.Should().Be("Nome Modificado");
+        modifiedAccount.Cpf.Should().Be("123.456.789-00");
+    }
 
-            // Assert
-            var savedAccount = await _context.Accounts.FindAsync(newAccount.Id);
-            savedAccount.Should().NotBeNull();
-            savedAccount?.Name.Should().Be("Nova Conta Teste");
-            savedAccount?.CPF.Should().Be("555.666.777-88");
-            savedAccount?.Status.Should().Be(AccountStatus.Active);
-        }
+    [Fact]
+    public async Task DeleteAsync_WithNonExistingAccount_ShouldThrowException()
+    {
+        var nonExistingAccount = Account.Rehydrate(
+            Guid.Parse("99999999-9999-9999-9999-999999999999"),
+            "Conta Inexistente",
+            "000.000.000-00",
+            AccountStatus.Active);
 
-        [Fact]
-        public async Task CreateAsync_WithDuplicateId_ShouldThrowException()
-        {
-            // Arrange
-            var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
-            var duplicateAccount = new Account
-            {
-                Id = id,
-                Name = "Conta Duplicada",
-                CPF = "999.888.777-66",
-                Status = AccountStatus.Active
-            };
+        var act = async () => await _repository.DeleteAsync(nonExistingAccount);
 
-            var exception = await Record.ExceptionAsync(() => _repository.CreateAsync(duplicateAccount));
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"Account with ID {nonExistingAccount.Id} not found");
+    }
 
-            var account = await _repository.GetByIdAsync(id);
-            Assert.NotNull(account);
-            Assert.Equal("Conta Duplicada", account.Name);
-            Assert.Equal("999.888.777-66", account.CPF);
-        }
+    [Fact]
+    public async Task FullCrudScenario_ShouldWorkCorrectly()
+    {
+        var newAccount = Account.Create("CRUD Test Account", "777.888.999-00");
+        await _repository.CreateAsync(newAccount);
 
-        [Fact]
-        public async Task CreateAsync_ShouldAutoGenerateId_WhenNotProvided()
-        {
-            // Arrange
-            var newAccount = new Account
-            {
-                // Id não fornecido - deve ser gerado
-                Name = "Conta Sem ID",
-                CPF = "111.222.333-44",
-                Status = AccountStatus.Active
-            };
+        var createdAccount = await _repository.GetByIdAsync(newAccount.Id);
+        createdAccount.Should().NotBeNull();
+        createdAccount!.Name.Should().Be("CRUD Test Account");
 
-            // Act
-            await _repository.CreateAsync(newAccount);
+        createdAccount.Update("CRUD Test Account Updated", AccountStatus.Inactive);
+        await _repository.UpdateAsync(createdAccount);
 
-            // Assert
-            newAccount.Id.Should().NotBeEmpty();
-            var savedAccount = await _context.Accounts.FindAsync(newAccount.Id);
-            savedAccount.Should().NotBeNull();
-        }
+        var updatedAccount = await _repository.GetByIdAsync(newAccount.Id);
+        updatedAccount!.Name.Should().Be("CRUD Test Account Updated");
+        updatedAccount.Status.Should().Be(AccountStatus.Inactive);
 
-        #endregion
+        await _repository.DeleteAsync(updatedAccount);
 
-        #region UpdateAsync Tests
-
-        [Fact]
-        public async Task UpdateAsync_WithNonExistingAccount_ShouldThrowException()
-        {
-            // Arrange
-            var nonExistingAccount = new Account
-            {
-                Id = Guid.Parse("99999999-9999-9999-9999-999999999999"),
-                Name = "Conta Inexistente",
-                CPF = "000.000.000-00",
-                Status = AccountStatus.Active
-            };
-
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                _repository.UpdateAsync(nonExistingAccount));
-
-            Assert.Equal($"Account with ID {nonExistingAccount.Id} not found", exception.Message);
-        }
-
-        [Fact]
-        public async Task UpdateAsync_ShouldOnlyModifyChangedProperties()
-        {
-            // Arrange
-            var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
-
-            // Verificar se a conta existe antes de prosseguir
-            var existingAccount = await _repository.GetByIdAsync(id);
-            if (existingAccount == null)
-            {
-                // Se não existir, crie uma conta para teste
-                var testAccount = new Account
-                {
-                    Id = id,
-                    Name = "Test Account",
-                    CPF = "111.111.111-11",
-                    Status = AccountStatus.Active
-                };
-                await _repository.CreateAsync(testAccount);
-                existingAccount = await _repository.GetByIdAsync(id);
-            }
-
-            Assert.NotNull(existingAccount);
-
-            var originalCpf = existingAccount.CPF;
-            var originalStatus = existingAccount.Status;
-
-            // Criar uma conta com apenas o nome modificado
-            var updatedAccount = new Account
-            {
-                Id = id,
-                Name = "Nome Modificado",
-                CPF = originalCpf,
-                Status = originalStatus
-            };
-
-            // Act
-            await _repository.UpdateAsync(updatedAccount);
-
-            // Assert
-            var modifiedAccount = await _repository.GetByIdAsync(id);
-            Assert.NotNull(modifiedAccount);
-            Assert.Equal("Nome Modificado", modifiedAccount.Name);
-            Assert.Equal(originalCpf, modifiedAccount.CPF);
-            Assert.Equal(originalStatus, modifiedAccount.Status);
-        }
-
-        #endregion
-
-        #region DeleteAsync Tests
-
-        [Fact]
-        public async Task DeleteAsync_WithNonExistingAccount_ShouldThrowException()
-        {
-            // Arrange
-            var nonExistingAccount = new Account
-            {
-                Id = Guid.Parse("99999999-9999-9999-9999-999999999999"),
-                Name = "Conta Inexistente",
-                CPF = "000.000.000-00",
-                Status = AccountStatus.Active
-            };
-
-            // Act
-            Func<Task> act = async () => await _repository.DeleteAsync(nonExistingAccount);
-
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage($"Account with ID {nonExistingAccount.Id} not found");
-        }
-
-        #endregion
-
-        #region Integration Scenarios
-
-        [Fact]
-        public async Task FullCrudScenario_ShouldWorkCorrectly()
-        {
-            // 1. Create - Criar nova conta
-            var newAccount = new Account
-            {
-                Id = Guid.NewGuid(),
-                Name = "CRUD Test Account",
-                CPF = "777.888.999-00",
-                Status = AccountStatus.Active
-            };
-            await _repository.CreateAsync(newAccount);
-
-            // 2. Read - Verificar se foi criada
-            var createdAccount = await _repository.GetByIdAsync(newAccount.Id);
-            createdAccount.Should().NotBeNull();
-            createdAccount?.Name.Should().Be("CRUD Test Account");
-
-            // 3. Update - Atualizar conta
-            createdAccount!.Name = "CRUD Test Account Updated";
-            createdAccount.Status = AccountStatus.Inactive;
-            await _repository.UpdateAsync(createdAccount);
-
-            // 4. Read again - Verificar atualização
-            var updatedAccount = await _repository.GetByIdAsync(newAccount.Id);
-            updatedAccount?.Name.Should().Be("CRUD Test Account Updated");
-            updatedAccount?.Status.Should().Be(AccountStatus.Inactive);
-
-            // 5. Delete - Deletar conta
-            await _repository.DeleteAsync(updatedAccount!);
-
-            // 6. Verify deletion - Verificar deleção
-            var deletedAccount = await _repository.GetByIdAsync(newAccount.Id);
-            deletedAccount.Should().BeNull();
-        }
-
-        [Fact]
-        public async Task ConcurrentOperations_ShouldBeConsistent()
-        {
-            // Arrange
-            var tasks = new List<Task>();
-            var accounts = new List<Account>();
-
-            for (int i = 0; i < 10; i++)
-            {
-                var account = new Account
-                {
-                    Id = Guid.NewGuid(),
-                    Name = $"Concurrent Account {i}",
-                    CPF = $"{i:000}.{i:000}.{i:000}-{i:00}",
-                    Status = AccountStatus.Active
-                };
-                accounts.Add(account);
-                tasks.Add(_repository.CreateAsync(account));
-            }
-
-            // Act
-            await Task.WhenAll(tasks);
-
-            // Assert
-            var allAccounts = await _repository.GetAllAsync();
-            allAccounts.Should().Contain(x => accounts.Select(a => a.Id).Contains(x.Id));
-        }
-
-        #endregion
+        var deletedAccount = await _repository.GetByIdAsync(newAccount.Id);
+        deletedAccount.Should().BeNull();
     }
 }

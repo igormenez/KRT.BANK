@@ -1,7 +1,6 @@
-﻿namespace KRT.BANK.Application.Interfaces.Messaging
+﻿namespace KRT.BANK.Application.Interfaces.Messaging;
+
+public interface IRabbitMqPublisher
 {
-    public interface IRabbitMqPublisher
-    {
-        Task PublishAsync<T>(T message, string routingKey) where T : class;
-    }
+    Task PublishAsync<T>(T message, string routingKey, CancellationToken cancellationToken = default) where T : class;
 }
